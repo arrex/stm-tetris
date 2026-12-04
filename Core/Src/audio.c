@@ -99,7 +99,7 @@ static int stop_output(void) {
 static void init_pitch_samples(uint16_t samples[], unsigned count) {
     for (unsigned i = 0; i < count; ++i) {
         float phase = (2 * PI) * (i / (float)count);
-        samples[i] = (uint16_t)(1365.0f * (arm_sin_f32(phase) + 1.0f));
+        samples[i] = (uint16_t)(2048.0f + 1365.0f * arm_sin_f32(phase));
     }
 }
 
