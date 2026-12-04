@@ -89,6 +89,8 @@ static const uint32_t GAME_TICK_MIN_MS = 200U;
 static const uint32_t GAME_TICK_STEP_MS = 100U;
 static const uint32_t SCORE_PER_SPEEDUP = 1000U;
 static GameState game_state;
+static int32_t lateral_neutral;
+static int32_t drop_neutral;
 
 /* USER CODE END PV */
 
@@ -170,6 +172,21 @@ int main(void)
   if (audio_init() != 0) {
       Error_Handler();
   }
+
+  // calibrate before starting gameplay... hold the board still and neutral.
+  int16_t accel[3];
+  int32_t neutral_sum[2] = {0};
+
+  for (int sample = 0; sample < ACCELERO_CALIBRATION_SAMPLES; ++sample) {
+    HAL_Delay(ACCELERO_POLL_MS);
+    BSP_ACCELERO_AccGetXYZ(accel);
+    neutral_sum[0] += accel[ACCELERO_LATERAL_AXIS];
+    neutral_sum[1] += accel[ACCELERO_DROP_AXIS];
+  }
+
+  lateral_neutral = neutral_sum[0] / ACCELERO_CALIBRATION_SAMPLES;
+  drop_neutral = neutral_sum[1] / ACCELERO_CALIBRATION_SAMPLES;
+
   if (init_game_state(&game_state) != 0) {
      Error_Handler();
    }
@@ -741,19 +758,6 @@ void StartPollAcceleroTask(void const * argument)
   /* USER CODE BEGIN StartPollAcceleroTask */
   uint32_t last = osKernelSysTick();
   int16_t accel[3];
-  int32_t neutral_sum[2] = {0};
-
-  // Hold the board still in its neutral position during startup calibration.
-  for (int sample = 0; sample < ACCELERO_CALIBRATION_SAMPLES; ++sample) {
-    if (osDelayUntil(&last, ACCELERO_POLL_MS) != osOK) {
-      Error_Handler();
-    }
-    BSP_ACCELERO_AccGetXYZ(accel);
-    neutral_sum[0] += accel[ACCELERO_LATERAL_AXIS];
-    neutral_sum[1] += accel[ACCELERO_DROP_AXIS];
-  }
-  const int32_t lateral_neutral = neutral_sum[0] / ACCELERO_CALIBRATION_SAMPLES;
-  const int32_t drop_neutral = neutral_sum[1] / ACCELERO_CALIBRATION_SAMPLES;
   TiltRepeat lateral_repeat = {0};
   TiltRepeat drop_repeat = {0};
 
