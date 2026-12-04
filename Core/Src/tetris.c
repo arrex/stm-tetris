@@ -14,14 +14,15 @@
 
 static const uint32_t line_clear_points[5] = {0, 100, 300, 500, 800};
 
+// row major 4x4 bit mask
 static const uint8_t tetrominoes[PIECE_COUNT][PIECE_WIDTH * PIECE_HEIGHT] = {
     {0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0}, // I
     {0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0}, // O
     {0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0}, // S
     {0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0}, // Z
     {0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0}, // T
-    {0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0}, // L
-    {0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0}, // J
+    {0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0}, // J
+    {0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0}, // L
 };
 
 extern UART_HandleTypeDef huart1;
@@ -29,9 +30,10 @@ extern UART_HandleTypeDef huart1;
 static void spawn_piece(GameState *state)
 {
     const int piece = rand() % PIECE_COUNT;
+    // middle col
     const int start_col = (GRID_WIDTH - PIECE_WIDTH) / 2;
 
-    // Skip empty rows above the shape so it spawns at the top of the board.
+    // skip empty rows above the shape's bitmask so it spawns at the top of the board
     int first_occupied_row = 0;
     for (int cell = 0; cell < PIECE_WIDTH * PIECE_HEIGHT; ++cell) {
         if (tetrominoes[piece][cell]) {
@@ -40,17 +42,21 @@ static void spawn_piece(GameState *state)
         }
     }
 
+    // clear state's prev active piece
     memset(state->active_piece, 0, sizeof(state->active_piece));
     state->has_active_piece = false;
 
     for (int row = first_occupied_row; row < PIECE_HEIGHT; ++row) {
         const int board_row = row - first_occupied_row;
+
         for (int col = 0; col < PIECE_WIDTH; ++col) {
             state->active_piece[board_row][start_col + col] = tetrominoes[piece][row * PIECE_WIDTH + col];
 
+            // new piece overlaps with landed piece
             if (state->active_piece[board_row][start_col + col] && state->board[board_row][start_col + col]) {
-                // discard the blocked spawn and preserve the landed board
+                // discard the blocked spawn
                 memset(state->active_piece, 0, sizeof(state->active_piece));
+                // signal game over...
                 state->game_over = true;
 
                 return;
@@ -81,6 +87,7 @@ static int clear_lines(GameState *state)
     // only landed blocks are in game state -> any full row can clear
     for (int row = GRID_HEIGHT - 1; row >= 0; --row) {
         int full = 1;
+
         for (int col = 0; col < GRID_WIDTH; ++col) {
             if (!state->board[row][col]) {
                 full = 0;
@@ -89,6 +96,9 @@ static int clear_lines(GameState *state)
         }
 
         if (!full) {
+            // destination not decremented on full row, so
+            // if there is mismatch AND curr row not full,
+            // then we move down
             if (destination != row) {
                 memcpy(state->board[destination], state->board[row], sizeof(state->board[row]));
             }
@@ -103,6 +113,7 @@ static int clear_lines(GameState *state)
         memset(state->board[destination], 0, sizeof(state->board[destination]));
         --destination;
     }
+
     return cleared;
 }
 
@@ -118,17 +129,20 @@ static bool drop_blocks(GameState *state)
         }
     }
 
-    // move active piece down one row
+    // move active piece down one row by copying previous row into next row
     for (int row = GRID_HEIGHT - 1; row > 0; --row) {
         memcpy(state->active_piece[row], state->active_piece[row - 1], sizeof(state->active_piece[row]));
     }
 
+    // row 0 needs explicit clear since it has no preceeding row
     memset(state->active_piece[0], 0, sizeof(state->active_piece[0]));
+
     return true;
 }
 
 static void lock_piece(GameState *state)
 {
+    // make falling piece part of landed board
     for (int row = 0; row < GRID_HEIGHT; ++row) {
         for (int col = 0; col < GRID_WIDTH; ++col) {
             if (state->active_piece[row][col]) {
@@ -136,6 +150,8 @@ static void lock_piece(GameState *state)
             }
         }
     }
+
+    // discard active piece bitmask and update state
     memset(state->active_piece, 0, sizeof(state->active_piece));
     state->has_active_piece = false;
 }
@@ -176,15 +192,18 @@ int rotate_piece(GameState *state)
         return 0;
     }
 
+    // clockwise matrix rotation
     uint8_t rotated[PIECE_HEIGHT][PIECE_WIDTH] = {0};
     for (int row = 0; row < height; ++row) {
         for (int col = 0; col < width; ++col) {
             if (state->active_piece[top + row][left + col]) {
                 const int new_row = col;
                 const int new_col = height - 1 - row;
+
                 if (state->board[top + new_row][left + new_col]) {
                     return 0;
                 }
+
                 rotated[new_row][new_col] = state->active_piece[top + row][left + col];
             }
         }
@@ -197,6 +216,7 @@ int rotate_piece(GameState *state)
             state->active_piece[top + row][left + col] = rotated[row][col];
         }
     }
+
     return 0;
 }
 
@@ -205,15 +225,17 @@ int move_piece(GameState *state, int direction)
     if (state == NULL || (direction != -1 && direction != 1)) {
         return -1;
     }
+
     if (state->game_over || !state->has_active_piece) {
         return 0;
     }
 
-    // Check every destination before moving any part of the piece.
+    // check every destination before moving any part of the piece
     for (int row = 0; row < GRID_HEIGHT; ++row) {
         for (int col = 0; col < GRID_WIDTH; ++col) {
             if (state->active_piece[row][col]) {
                 const int next_col = col + direction;
+
                 if (next_col < 0 || next_col >= GRID_WIDTH || state->board[row][next_col]) {
                     return 0;
                 }
@@ -223,10 +245,14 @@ int move_piece(GameState *state, int direction)
 
     for (int row = 0; row < GRID_HEIGHT; ++row) {
         if (direction == -1) {
+            // shift entire row left by 1
             memmove(state->active_piece[row], state->active_piece[row] + 1, GRID_WIDTH - 1);
+            // clear last cell in row
             state->active_piece[row][GRID_WIDTH - 1] = 0;
         } else {
+            // shift entire row right by 1
             memmove(state->active_piece[row] + 1, state->active_piece[row], GRID_WIDTH - 1);
+            // clear first cell in row
             state->active_piece[row][0] = 0;
         }
     }
@@ -247,11 +273,11 @@ int update_game_state(GameState *state)
     // there is an active piece, BUT it cannot move down further
     if (state->has_active_piece && !drop_blocks(state)) {
         lock_piece(state);
+
         const int cleared = clear_lines(state);
         state->lines_cleared += cleared;
-        if (cleared >= 1 && cleared <= 4) {
-            state->score += line_clear_points[cleared];
-        }
+        state->score += line_clear_points[cleared];
+
         spawn_piece(state);
     }
 

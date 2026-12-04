@@ -74,11 +74,12 @@ static const Melody theme = {theme_notes, ARR_LEN(theme_notes), true};
 static const Melody line_clear = {tetris_chime, ARR_LEN(tetris_chime), false};
 static const Melody game_over = {game_over_chime, ARR_LEN(game_over_chime), false};
 
+// stores current audio playback
 static struct {
-    const Melody *melody;
-    uint16_t note_index;
-    uint16_t theme_resume_index;
-    uint32_t deadline_ms;
+    const Melody *melody; // curr melody we want to play
+    uint16_t note_index; // curr ix of note we want to play in melody
+    uint16_t theme_resume_index; // store ix when we play line clear/game over chimes
+    uint32_t deadline_ms; // when curr note ends
     bool game_active;
     bool output_running;
 } playback;
@@ -88,6 +89,7 @@ static int stop_output(void) {
         return 0;
     }
 
+    // halt dma and timer driving it
     HAL_StatusTypeDef timer_status = HAL_TIM_Base_Stop(&htim2);
     HAL_StatusTypeDef dac_status = HAL_DAC_Stop_DMA(&hdac1, DAC_CHANNEL_1);
 
@@ -118,6 +120,7 @@ static uint16_t *samples_for_pitch(Pitch_Hz pitch_hz) {
     }
 }
 
+// stops prev output and starts running new note samples through dma
 static int start_note(const Note *note) {
     if (stop_output() != 0) {
         return -1;
@@ -161,13 +164,16 @@ static int begin_current_note(uint32_t now_ms) {
 static int select_melody(const Melody *melody, uint16_t index, uint32_t now_ms) {
     playback.melody = melody;
     playback.note_index = index;
+
     return begin_current_note(now_ms);
 }
 
+// recv event flags from audio task and switch melodies
 int audio_handle_event(uint32_t events, uint32_t now_ms) {
     if (events & AUDIO_START) {
         playback.game_active = true;
         playback.theme_resume_index = 0;
+
         // restart & game over in the same iteration -> game over takes priority
         if (!(events & AUDIO_GAME_OVER) &&
             select_melody(&theme, 0, now_ms) != 0) {
@@ -179,13 +185,16 @@ int audio_handle_event(uint32_t events, uint32_t now_ms) {
         if (!playback.game_active) {
             return 0;
         }
+
         playback.game_active = false;
+
         return select_melody(&game_over, 0, now_ms);
     }
 
     if ((events & AUDIO_LINE_CLEAR) && playback.game_active &&
         playback.melody == &theme) {
         playback.theme_resume_index = (playback.note_index + 1U) % theme.count;
+
         return select_melody(&line_clear, 0, now_ms);
     }
 
@@ -203,6 +212,7 @@ uint32_t audio_wait_ms(uint32_t now_ms) {
     return remaining > 0 ? (uint32_t)remaining : 0;
 }
 
+// advance to next note IF curr note deadline has passed
 int audio_update(uint32_t now_ms) {
     if (playback.melody == NULL || audio_wait_ms(now_ms) != 0) {
         return 0;

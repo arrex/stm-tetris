@@ -47,16 +47,19 @@ typedef struct {
 
 #define ACCELERO_POLL_MS 200
 #define ACCELERO_CALIBRATION_SAMPLES 10
-// X is lateral; change the axis or sign to match the board's held orientation.
-#define ACCELERO_LATERAL_AXIS 0
+
+#define ACCELERO_LATERAL_AXIS 0 // x-axis
 #define ACCELERO_AXIS_SIGN 1
-// Y is perpendicular to lateral X; negative tilt requests soft drop.
-#define ACCELERO_DROP_AXIS 1
+
+#define ACCELERO_DROP_AXIS 1 // y-axis
 #define ACCELERO_DROP_SIGN -1
+
 #define ACCELERO_DEAD_ZONE_MG 150
 #define ACCELERO_RELEASE_ZONE_MG 100
+
 #define INPUT_INITIAL_REPEAT_MS 1000
 #define INPUT_REPEAT_MS 750
+
 #define DRAW_READY 1
 
 /* USER CODE END PD */
@@ -119,11 +122,13 @@ static void queue_tilt_move(TiltRepeat *repeat, uint32_t move, uint32_t now)
     repeat->held_move = move;
     repeat->repeat_delay_ms = INPUT_INITIAL_REPEAT_MS;
     repeat->last_move_ms = now;
+
     if (move) {
       (void)osMessagePut(inputQueueHandle, move, 0);
     }
   } else if (move && (uint32_t)(now - repeat->last_move_ms) >= repeat->repeat_delay_ms) {
     (void)osMessagePut(inputQueueHandle, move, 0);
+
     repeat->last_move_ms = now;
     repeat->repeat_delay_ms = INPUT_REPEAT_MS;
   }
@@ -605,6 +610,7 @@ void StartGameStateTask(void const * argument)
     osEvent event = osMessageGet(inputQueueHandle, 0);
     while (event.status == osEventMessage) {
       int status = 0;
+
       switch (event.value.v) {
         case INPUT_BUTTON:
           if (game_state.game_over) {
@@ -616,15 +622,22 @@ void StartGameStateTask(void const * argument)
           } else {
             status = rotate_piece(&game_state);
           }
+
           break;
-        case INPUT_LEFT: status = move_piece(&game_state, -1); break;
-        case INPUT_RIGHT: status = move_piece(&game_state, 1); break;
-        case INPUT_DOWN: status = update_game_state(&game_state); break;
-        default: break;
+        case INPUT_LEFT:
+            status = move_piece(&game_state, -1); break;
+        case INPUT_RIGHT:
+            status = move_piece(&game_state, 1); break;
+        case INPUT_DOWN:
+            status = update_game_state(&game_state); break;
+        default:
+            break;
       }
+
       if (status == -1) {
         Error_Handler();
       }
+
       redraw = 1;
       event = osMessageGet(inputQueueHandle, 0);
     }
@@ -635,11 +648,14 @@ void StartGameStateTask(void const * argument)
     const uint32_t tick_ms = speedup_ms >= GAME_TICK_MS - GAME_TICK_MIN_MS
         ? GAME_TICK_MIN_MS : GAME_TICK_MS - speedup_ms;
     uint32_t now = HAL_GetTick();
+
     if ((uint32_t)(now - last_update_ms) >= tick_ms) {
       last_update_ms = now;
+
       if (update_game_state(&game_state) == -1) {
         Error_Handler();
       }
+
       redraw = 1;
     }
 
@@ -647,6 +663,7 @@ void StartGameStateTask(void const * argument)
     if (game_state.lines_cleared != previous_lines) {
       pending_audio |= AUDIO_LINE_CLEAR;
     }
+
     if (!was_game_over && game_state.game_over) {
       pending_audio |= AUDIO_GAME_OVER;
     }
@@ -665,6 +682,7 @@ void StartGameStateTask(void const * argument)
       if (osSignalSet(drawGridTaskHandle, DRAW_READY) < 0) {
         Error_Handler();
       }
+
       redraw = 0;
     }
   }
@@ -683,7 +701,9 @@ void StartPlayAudioTask(void const * argument)
   /* USER CODE BEGIN StartPlayAudioTask */
   for(;;)
   {
+      // check how long curr note has left
     uint32_t wait_ms = audio_wait_ms(HAL_GetTick());
+    // sleep until msg arrives or time runs out
     osEvent event = osMessageGet(audioQueueHandle, wait_ms);
     uint32_t events = 0;
 
@@ -697,14 +717,17 @@ void StartPlayAudioTask(void const * argument)
       event = osMessageGet(audioQueueHandle, 0);
     }
 
+    // smth bad happened...
     if (event.status != osOK && event.status != osEventTimeout) {
       Error_Handler();
     }
 
+    // received an event msg
     if (events && audio_handle_event(events, HAL_GetTick()) != 0) {
       Error_Handler();
     }
 
+    // just continue playing curr melody
     if (audio_update(HAL_GetTick()) != 0) {
       Error_Handler();
     }
@@ -766,6 +789,7 @@ void StartPollAcceleroTask(void const * argument)
     if (osDelayUntil(&last, ACCELERO_POLL_MS) != osOK) {
       Error_Handler();
     }
+
     BSP_ACCELERO_AccGetXYZ(accel);
     const int32_t tilt = ACCELERO_AXIS_SIGN * (accel[ACCELERO_LATERAL_AXIS] - lateral_neutral);
     const int32_t drop_tilt = ACCELERO_DROP_SIGN * (accel[ACCELERO_DROP_AXIS] - drop_neutral);
@@ -788,7 +812,9 @@ void StartPollAcceleroTask(void const * argument)
     }
 
     uint32_t now = HAL_GetTick();
+    // if move stays 0 here, lateral_repeat struct's held_move field set to 0
     queue_tilt_move(&lateral_repeat, move, now);
+    // same idea -> if drop_move stays 0, held_move field for drop_repeat reset to 0
     queue_tilt_move(&drop_repeat, drop_move, now);
   }
   /* USER CODE END StartPollAcceleroTask */
