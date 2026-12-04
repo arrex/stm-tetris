@@ -214,19 +214,19 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of gameStateTask */
-  osThreadDef(gameStateTask, StartGameStateTask, osPriorityAboveNormal, 0, 128);
+  osThreadDef(gameStateTask, StartGameStateTask, osPriorityAboveNormal, 0, 512);
   gameStateTaskHandle = osThreadCreate(osThread(gameStateTask), NULL);
 
   /* definition and creation of playAudioTask */
-  osThreadDef(playAudioTask, StartPlayAudioTask, osPriorityBelowNormal, 0, 128);
+  osThreadDef(playAudioTask, StartPlayAudioTask, osPriorityBelowNormal, 0, 512);
   playAudioTaskHandle = osThreadCreate(osThread(playAudioTask), NULL);
 
   /* definition and creation of drawGridTask */
-  osThreadDef(drawGridTask, StartDrawGridTask, osPriorityNormal, 0, 128);
+  osThreadDef(drawGridTask, StartDrawGridTask, osPriorityNormal, 0, 512);
   drawGridTaskHandle = osThreadCreate(osThread(drawGridTask), NULL);
 
   /* definition and creation of pollAcceleroTas */
-  osThreadDef(pollAcceleroTas, StartPollAcceleroTask, osPriorityNormal, 0, 128);
+  osThreadDef(pollAcceleroTas, StartPollAcceleroTask, osPriorityNormal, 0, 512);
   pollAcceleroTasHandle = osThreadCreate(osThread(pollAcceleroTas), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
